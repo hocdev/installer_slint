@@ -1,7 +1,9 @@
+use crate::download_progress::{DownloadProgress, PENDING_DETAILS};
 use crate::installer::{self, CANCEL_INSTALL, Package};
 use slint::{Model, VecModel, ComponentHandle};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::rc::Rc;
+use std::time::Instant;
 
 slint::include_modules!();
 
@@ -73,6 +75,7 @@ pub fn run_ui() {
                 version: p.pkg_version.clone().into(),
                 status: "Đang kiểm tra...".into(),
                 progress: 0.0,
+                download_details: "".into(),
                 selected: true,
                 is_installed: false,
             }
@@ -133,10 +136,11 @@ pub fn run_ui() {
 
     // Internal logic for thread-safe updates
     let model_pkg_up = model.clone();
-    ui.on_update_pkg_info(move |idx, status, progress| {
+    ui.on_update_pkg_info(move |idx, status, progress, details| {
         let mut p = model_pkg_up.row_data(idx as usize).unwrap();
         p.status = status;
         p.progress = progress;
+        p.download_details = details;
         if p.status == "Hoàn tất" || p.status == "Đã cài" {
             p.is_installed = true;
         } else if p.status == "Chưa cài" {
@@ -148,9 +152,10 @@ pub fn run_ui() {
     let model_pkg_checked = model.clone();
     ui.on_update_pkg_checked(move |idx, status, installed| {
         let mut p = model_pkg_checked.row_data(idx as usize).unwrap();
-        p.status = status;
-        p.progress = 0.0;
-        p.is_installed = installed;
+        if p.status == "Đang kiểm tra..." {
+            p.status = status;
+        }
+        p.is_installed |= installed;
         model_pkg_checked.set_row_data(idx as usize, p);
     });
 
@@ -209,15 +214,15 @@ fn start_process(ui_handle: slint::Weak<AppWindow>, run_after_download: bool) {
             let pkg = &packages[idx];
             
             // Update status: Downloading
-            send_pkg_update(&ui_handle, idx as i32, "Đang tải...", 0.0);
+            send_pkg_progress(&ui_handle, idx as i32, "Đang tải...", 0.0, PENDING_DETAILS);
             send_global_update(&ui_handle, &format!("Đang xử lý: {}", pkg.name));
 
             // Download
             let ui_handle_cb = ui_handle.clone();
+            let mut download_progress = DownloadProgress::default();
             let progress_cb = move |downloaded: u64, total: u64| {
-                if total > 0 {
-                    let pct = downloaded as f32 / total as f32;
-                    send_pkg_update(&ui_handle_cb, idx as i32, "Đang tải...", pct);
+                if let Some((fraction, details)) = download_progress.update(Instant::now(), downloaded, total) {
+                    send_pkg_progress(&ui_handle_cb, idx as i32, "Đang tải...", fraction, &details);
                 }
             };
 
@@ -270,11 +275,22 @@ fn start_process(ui_handle: slint::Weak<AppWindow>, run_after_download: bool) {
 }
 
 fn send_pkg_update(ui_handle: &slint::Weak<AppWindow>, idx: i32, status: &str, progress: f32) {
+    send_pkg_progress(ui_handle, idx, status, progress, "");
+}
+
+fn send_pkg_progress(
+    ui_handle: &slint::Weak<AppWindow>,
+    idx: i32,
+    status: &str,
+    progress: f32,
+    details: &str,
+) {
     let ui_handle = ui_handle.clone();
     let status = status.to_string();
+    let details = details.to_string();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = ui_handle.upgrade() {
-            ui.invoke_update_pkg_info(idx, status.into(), progress);
+            ui.invoke_update_pkg_info(idx, status.into(), progress, details.into());
         }
     });
 }

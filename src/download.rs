@@ -113,6 +113,7 @@ fn download_segments(
 ) -> io::Result<bool> {
     check_cancelled(cancelled)?;
     temp.as_file().set_len(total)?;
+    progress(0, total);
     let downloaded = AtomicU64::new(0);
     let stop_workers = AtomicBool::new(false);
 

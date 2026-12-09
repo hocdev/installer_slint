@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod download;
+mod download_progress;
 mod ui;
 mod installer;
 

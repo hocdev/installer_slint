@@ -5,6 +5,7 @@ export struct PackageData {
     version: string,
     status: string,
     progress: float, // 0.0 to 1.0
+    download_details: string,
     selected: bool,
     is_installed: bool,
 }
@@ -275,7 +276,7 @@ export component AppWindow inherits Window {
     callback close_clicked();
 
     // Internal callbacks for thread-safe updates
-    callback update_pkg_info(int, string, float);
+    callback update_pkg_info(int, string, float, string);
     callback update_pkg_checked(int, string, bool);
     callback update_global_message(string);
 
@@ -486,6 +487,8 @@ export component AppWindow inherits Window {
                                     // Progress Bar Container
                                     VerticalLayout {
                                         alignment: center;
+                                        horizontal-stretch: 1;
+                                        spacing: 5px;
                                         Rectangle {
                                             height: 8px;
                                             background: is_dark_mode ? #334155 : #e2e8f0;
@@ -499,6 +502,14 @@ export component AppWindow inherits Window {
                                                 border-radius: 4px;
                                                 animate width { duration: 250ms; easing: ease-out; }
                                             }
+                                        }
+                                        if pkg.download_details != "" : Text {
+                                            text: pkg.download_details;
+                                            color: text_muted;
+                                            font-size: 11px;
+                                            horizontal-alignment: center;
+                                            overflow: elide;
+                                            min-width: 0px;
                                         }
                                     }
                                 }
