@@ -1,0 +1,597 @@
+import { CheckBox, ScrollView, Button } from "std-widgets.slint";
+
+export struct PackageData {
+    name: string,
+    version: string,
+    status: string,
+    progress: float, // 0.0 to 1.0
+    selected: bool,
+    is_installed: bool,
+}
+
+// Custom Close Button (SVG Path for sharp X)
+component CloseButton {
+    callback clicked;
+    in property <bool> is_dark_mode;
+    
+    Rectangle {
+        width: 32px;
+        height: 32px;
+        background: ta.has-hover ? (is_dark_mode ? #ef444440 : #fee2e2) : transparent;
+        border-radius: 16px;
+        
+        // Using Path for guaranteed rendering of 'X'
+        Path {
+            width: 14px;
+            height: 14px;
+            stroke: ta.has-hover ? #ef4444 : (is_dark_mode ? #94a3b8 : #475569);
+            stroke-width: 2px;
+            commands: "M 0 0 L 14 14 M 14 0 L 0 14";
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+
+        ta := TouchArea {
+            clicked => { root.clicked(); }
+            mouse-cursor: pointer;
+        }
+    }
+}
+
+// Custom Minimize Button
+component MinimizeButton {
+    callback clicked;
+    in property <bool> is_dark_mode;
+    
+    Rectangle {
+        width: 32px;
+        height: 32px;
+        background: ta.has-hover ? (is_dark_mode ? #3b82f640 : #dbeafe) : transparent;
+        border-radius: 16px;
+        
+        // Simple dash
+        Rectangle {
+            width: 12px;
+            height: 2px;
+            background: ta.has-hover ? #3b82f6 : (is_dark_mode ? #94a3b8 : #475569);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+
+        ta := TouchArea {
+            clicked => { root.clicked(); }
+            mouse-cursor: pointer;
+        }
+    }
+}
+
+component MoonIcon {
+    in property <color> color;
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        Path {
+            width: 100%;
+            height: 100%;
+            stroke: root.color;
+            stroke-width: 2px;
+            fill: transparent;
+            commands: "M 15 1 A 9 9 0 1 0 21 13 A 7 7 0 0 1 15 1 Z";
+        }
+    }
+}
+
+component BetterSunIcon {
+    in property <color> color;
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        // Core circle
+        Rectangle {
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            border-width: 2px;
+            border-color: root.color;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2 - 2px;
+        }
+        // Rays
+        Path {
+            width: 100%;
+            height: 100%;
+            stroke: root.color;
+            stroke-width: 2px;
+            commands: "M 12 2 V -1 M 12 18 V 21 M 4 10 H 1 M 20 10 H 23 M 6.34 4.34 L 4.22 2.22 M 17.66 15.66 L 19.78 17.78 M 6.34 15.66 L 4.22 17.78 M 17.66 4.34 L 19.78 2.22";
+        }
+    }
+}
+
+component DownloadIcon {
+    in property <color> color;
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        Path {
+            width: 100%;
+            height: 100%;
+            stroke: root.color;
+            stroke-width: 2px;
+            fill: transparent;
+            commands: "M 2 9 v 4 a 2 2 0 0 0 2 2 h 10 a 2 2 0 0 0 2 -2 v -4 M 5 5 l 4 4 4 -4 M 9 9 V -1";
+        }
+    }
+}
+
+component CheckIcon {
+    in property <color> color;
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        Path {
+            width: 100%;
+            height: 100%;
+            stroke: root.color;
+            stroke-width: 2.5px;
+            fill: transparent;
+            commands: "M 2 6 l 4 4 l 9 -8";
+        }
+    }
+}
+
+component StopIcon {
+    in property <color> color;
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        Path {
+            width: 100%;
+            height: 100%;
+            stroke: transparent;
+            fill: root.color;
+            commands: "M 2 2 L 10 2 L 10 10 L 2 10 Z";
+        }
+    }
+}
+
+component FolderIcon {
+    in property <color> color;
+    Rectangle {
+        width: 18px;
+        height: 18px;
+        Path {
+            width: 100%;
+            height: 100%;
+            stroke: root.color;
+            stroke-width: 1.8px;
+            fill: transparent;
+            commands: "M 1 5 L 1 16 L 17 16 L 17 7 L 9 7 L 7 5 Z";
+        }
+    }
+}
+
+// Custom Themed Button with Icon support
+component ActionButton {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> is_dark_mode;
+    // "download" | "stop" | "folder" | ""
+    in property <string> btn_icon: "";
+    callback clicked;
+
+    property <color> icon_color: primary ? #ffffff : (is_dark_mode ? #94a3b8 : #475569);
+    property <color> dl_icon_color: primary ? #ffffff : #3b82f6;
+
+    Rectangle {
+        height: 42px;
+        background: primary ?
+            (ta.has-hover ? #1d4ed8 : #2563eb) :
+            (is_dark_mode ? (ta.has-hover ? #334155 : #1e293b) : (ta.has-hover ? #f1f5f9 : #ffffff));
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: primary ? #1d4ed8 : (is_dark_mode ? #475569 : #cbd5e1);
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 8px;
+            alignment: center;
+
+            // Wrap each icon in a VerticalLayout with alignment: center so the
+            // icon is vertically centered relative to the button height (42px).
+            // Without this wrapper the icon stays pinned at y=0 (top edge).
+            if (btn_icon == "download") : VerticalLayout {
+                alignment: center;
+                width: 20px;
+                DownloadIcon {
+                    color: dl_icon_color;
+                }
+            }
+            if (btn_icon == "stop") : VerticalLayout {
+                alignment: center;
+                width: 12px;
+                StopIcon {
+                    color: #ef4444;
+                }
+            }
+            if (btn_icon == "folder") : VerticalLayout {
+                alignment: center;
+                width: 18px;
+                FolderIcon {
+                    color: icon_color;
+                }
+            }
+
+            Text {
+                text: root.text;
+                color: primary ? #ffffff : (is_dark_mode ? #f8fafc : #1e293b);
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        ta := TouchArea {
+            clicked => { root.clicked(); }
+            mouse-cursor: pointer;
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Auto Installer";
+    icon: @image-url("../resources/app_icon.png");
+    width: 750px;
+    height: 600px;
+    no-frame: true;
+    background: transparent;
+    
+    // Theme state
+    in-out property <bool> is_dark_mode: false;
+    
+    // Dynamic Colors
+    private property <brush> bg_color: is_dark_mode ? #0f172a : #f1f5f9;
+    private property <brush> surface_color: is_dark_mode ? #1e293b : #ffffff;
+    private property <brush> text_main: is_dark_mode ? #f8fafc : #0f172a;
+    private property <brush> text_muted: is_dark_mode ? #94a3b8 : #475569;
+    private property <brush> border_color: is_dark_mode ? #334155 : #cbd5e1;
+    private property <brush> accent_color: is_dark_mode ? #60a5fa : #2563eb;
+    
+    default-font-family: "Segoe UI";
+    default-font-size: 13.5px;
+    
+    in property <[PackageData]> packages;
+    in property <string> global_status: "Sẵn sàng.";
+    
+    callback install_clicked();
+    callback download_clicked();
+    callback cancel_clicked();
+    callback open_folder_clicked();
+    callback package_selected(int, bool);
+
+    // Manual Drag and Window Controls
+    callback window_move(length, length);
+    callback window_minimize();
+    callback close_clicked();
+
+    // Internal callbacks for thread-safe updates
+    callback update_pkg_info(int, string, float);
+    callback update_pkg_checked(int, string, bool);
+    callback update_global_message(string);
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: bg_color;
+        border-radius: 16px;
+        clip: true;
+        border-width: 1px;
+        border-color: border_color;
+
+        // Manual Drag area (BEHIND content, allows dragging from any empty space)
+        ta_drag := TouchArea {
+            property <length> press_x;
+            property <length> press_y;
+            
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                    press_x = self.mouse-x;
+                    press_y = self.mouse-y;
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.window_move(
+                        self.mouse-x - press_x,
+                        self.mouse-y - press_y
+                    );
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding: 20px;
+            padding-top: 9px;
+            spacing: 16px;
+
+            // Header Area
+            Rectangle {
+                height: 54px;
+                
+                // Theme Toggle (Top-Left)
+                Rectangle {
+                    x: 0px; 
+                    y: 4px;
+                    width: 32px;
+                    height: 32px;
+                    
+                    if (is_dark_mode) : MoonIcon {
+                        color: #60a5fa;
+                        width: 28px;
+                        height: 28px;
+                    }
+                    if (!is_dark_mode) : BetterSunIcon {
+                        color: #f59e0b;
+                        width: 28px;
+                        height: 28px;
+                    }
+
+                    TouchArea {
+                        clicked => { is_dark_mode = !is_dark_mode; }
+                        mouse-cursor: pointer;
+                    }
+                }
+
+                Text {
+                    y: 4px;
+                    height: 30px;
+                    text: "Bộ Cài Đặt Tự Động";
+                    font-size: 26px;
+                    font-weight: 700;
+                    color: is_dark_mode ? #4cc9f0 : #1d4ed8;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                // Window Controls Group (Top-Right)
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 24px;
+                    padding-top: 15px;
+                    padding-right: 10px;
+
+                    VerticalLayout {
+                        alignment: start;
+                        HorizontalLayout {
+                            spacing: 34px;
+                            // Minimize Button
+                            MinimizeButton {
+                                is_dark_mode: root.is_dark_mode;
+                                clicked => { root.window_minimize(); }
+                            }
+
+                            // Close Button
+                            CloseButton {
+                                is_dark_mode: root.is_dark_mode;
+                                clicked => { root.close_clicked(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Package List Container
+            Rectangle {
+                background: surface_color;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: border_color;
+                vertical-stretch: 1;
+                
+                VerticalLayout {
+                    padding: 12px;
+                    
+                    // List Header
+                    HorizontalLayout {
+                        padding-bottom: 12px;
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 12px;
+                        Text { text: "Phần mềm"; font-weight: 700; width: 236px; color: text_muted; font-size: 13px; }
+                        Text { text: "Phiên bản"; font-weight: 700; width: 100px; color: text_muted; font-size: 13px; }
+                        Text { text: "Trạng thái"; font-weight: 700; width: 140px; color: text_muted; font-size: 13px; }
+                        Text { text: "Tiến trình"; font-weight: 700; horizontal-alignment: center; color: text_muted; font-size: 13px; }
+                    }
+
+                    ScrollView {
+                        VerticalLayout {
+                            alignment: start;
+                            spacing: 8px;
+                            for pkg[idx] in packages : Rectangle {
+                                height: 52px;
+                                background: pkg.selected ? (is_dark_mode ? #3b82f630 : #3b82f615) : transparent;
+                                border-radius: 10px;
+                                border-width: pkg.selected ? 1px : 0px;
+                                border-color: #3b82f640;
+                                
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+
+                                    CheckBox {
+                                        width: 24px;
+                                        checked: pkg.selected;
+                                        toggled => {
+                                            root.package_selected(idx, self.checked);
+                                        }
+                                    }
+
+                                    Text {
+                                        text: pkg.name;
+                                        width: 200px;
+                                        vertical-alignment: center;
+                                        color: pkg.selected ? accent_color : text_main;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: pkg.version;
+                                        width: 100px;
+                                        vertical-alignment: center;
+                                        color: is_dark_mode ? #60a5fa : #2563eb;
+                                    }
+
+                                    HorizontalLayout {
+                                        width: 140px;
+                                        height: 52px;
+                                        spacing: 10px;
+                                        alignment: start;
+                                        
+                                        Rectangle {
+                                            width: 18px;
+                                            height: 52px;
+                                            property <bool> is_processing: (pkg.progress > 0.0 || pkg.status == "Đang tải..." || pkg.status == "Đang cài đặt...");
+                                            property <length> icon_bottom_y: (parent.height - 13px) / 2 + 11px;
+                                            
+                                            if (pkg.is_installed && !is_processing) : CheckIcon {
+                                                width: 18px;
+                                                height: 18px;
+                                                x: 0px;
+                                                y: parent.icon_bottom_y - self.height;
+                                                color: #22c55e;
+                                            }
+                                            if (!pkg.is_installed || is_processing) : DownloadIcon {
+                                                width: 18px;
+                                                height: 18px;
+                                                x: 0px;
+                                                y: parent.icon_bottom_y - self.height;
+                                                color: is_processing ? #f97316 : #3b82f6;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: pkg.status;
+                                            height: 52px;
+                                            vertical-alignment: center;
+                                            color: ((pkg.progress > 0.0 && pkg.progress < 1.0) || pkg.status == "Đang tải..." || pkg.status == "Đang cài đặt...") ? #f97316 : (
+                                                pkg.is_installed ? (is_dark_mode ? #4ade80 : #16a34a) : #3b82f6
+                                            );
+                                            font-size: 13px;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    // Progress Bar Container
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            height: 8px;
+                                            background: is_dark_mode ? #334155 : #e2e8f0;
+                                            border-radius: 4px;
+                                            
+                                            Rectangle {
+                                                x: 0;
+                                                width: parent.width * pkg.progress;
+                                                height: parent.height;
+                                                background: @linear-gradient(90deg, #3b82f6 0%, #60a5fa 100%);
+                                                border-radius: 4px;
+                                                animate width { duration: 250ms; easing: ease-out; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Action Buttons
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: center;
+                padding-top: 8px;
+                padding-bottom: 8px;
+
+                ActionButton {
+                    text: "Tải & Cài";
+                    primary: true;
+                    btn_icon: "download";
+                    is_dark_mode: root.is_dark_mode;
+                    width: 130px;
+                    clicked => { root.install_clicked(); }
+                }
+
+                ActionButton {
+                    text: "Tải xuống";
+                    btn_icon: "download";
+                    is_dark_mode: root.is_dark_mode;
+                    width: 130px;
+                    clicked => { root.download_clicked(); }
+                }
+
+                ActionButton {
+                    text: "Dừng";
+                    btn_icon: "stop";
+                    is_dark_mode: root.is_dark_mode;
+                    width: 110px;
+                    clicked => { root.cancel_clicked(); }
+                }
+
+                ActionButton {
+                    text: "Thư mục";
+                    btn_icon: "folder";
+                    is_dark_mode: root.is_dark_mode;
+                    width: 110px;
+                    clicked => { root.open_folder_clicked(); }
+                }
+            }
+
+            // Global Status Bar (Bottom)
+            Rectangle {
+                height: 38px;
+                background: is_dark_mode ? #1e293b : #f8fafc;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: border_color;
+                
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    
+                    // Copyright (Left)
+                    Text {
+                        text: "© 2026 Auto Installer";
+                        font-size: 12px;
+                        color: text_muted;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; } // Spacer
+
+                    // Status Message (Right)
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "Trạng thái:";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: text_muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: global_status;
+                            font-size: 12px;
+                            color: text_main;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
