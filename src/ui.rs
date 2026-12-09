@@ -1,5 +1,5 @@
 use crate::download_progress::{DownloadProgress, PENDING_DETAILS};
-use crate::installer::{self, CANCEL_INSTALL, Package};
+use crate::installer::{self, InstallOutcome, CANCEL_INSTALL};
 use slint::{Model, VecModel, ComponentHandle};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::rc::Rc;
@@ -141,7 +141,9 @@ pub fn run_ui() {
         p.status = status;
         p.progress = progress;
         p.download_details = details;
-        if p.status == "Hoàn tất" || p.status == "Đã cài" {
+        if matches!(p.status.as_str(), "Hoàn tất" | "Đã cài" | "Đã cài (Bỏ qua)"
+            | "Cần khởi động lại" | "Đang khởi động lại")
+        {
             p.is_installed = true;
         } else if p.status == "Chưa cài" {
             p.is_installed = false;
@@ -169,8 +171,9 @@ pub fn run_ui() {
     let ui_handle_check = ui_weak.clone();
     std::thread::spawn(move || {
         let packages = installer::get_packages();
+        let installed_names = installer::registry_installed_names();
         for (idx, pkg) in packages.iter().enumerate() {
-            let installed = is_app_installed(pkg);
+            let installed = installer::is_app_installed(pkg, &installed_names);
             let status = if installed { "Đã cài" } else { "Chưa cài" };
             send_pkg_checked(&ui_handle_check, idx as i32, status, installed);
         }
@@ -206,12 +209,23 @@ fn start_process(ui_handle: slint::Weak<AppWindow>, run_after_download: bool) {
 
     std::thread::spawn(move || {
         let packages = installer::get_packages();
+        let installed_names = if run_after_download {
+            installer::registry_installed_names()
+        } else {
+            Vec::new()
+        };
         let mut all_ok = true;
+        let mut restart_required = false;
+        let mut last_install_error = None;
 
         for &idx in &selected_indices {
             if CANCEL_INSTALL.load(Ordering::SeqCst) { all_ok = false; break; }
             
             let pkg = &packages[idx];
+            if run_after_download && installer::is_app_installed(pkg, &installed_names) {
+                send_pkg_update(&ui_handle, idx as i32, "Đã cài (Bỏ qua)", 1.0);
+                continue;
+            }
             
             // Update status: Downloading
             send_pkg_progress(&ui_handle, idx as i32, "Đang tải...", 0.0, PENDING_DETAILS);
@@ -226,7 +240,8 @@ fn start_process(ui_handle: slint::Weak<AppWindow>, run_after_download: bool) {
                 }
             };
 
-            if !installer::is_cached(pkg) {
+            let cached = installer::is_cached(pkg);
+            if !cached {
                 match installer::download_file(&pkg.download_url, &pkg.filename, progress_cb) {
                     Ok(_) => {
                         send_pkg_update(&ui_handle, idx as i32, "Đã tải xong", 1.0);
@@ -242,17 +257,28 @@ fn start_process(ui_handle: slint::Weak<AppWindow>, run_after_download: bool) {
             }
 
             // Install
-            if run_after_download && all_ok {
-                if is_app_installed(pkg) {
+            if run_after_download && !CANCEL_INSTALL.load(Ordering::SeqCst) {
+                if !cached && installer::is_msi_installed(pkg) {
                     send_pkg_update(&ui_handle, idx as i32, "Đã cài (Bỏ qua)", 1.0);
                 } else {
                     send_pkg_update(&ui_handle, idx as i32, "Đang cài đặt...", 1.0);
                     match installer::run_installer(pkg) {
-                        Ok(()) => {
+                        Ok(InstallOutcome::Installed) => {
                             send_pkg_update(&ui_handle, idx as i32, "Hoàn tất", 1.0);
+                        }
+                        Ok(InstallOutcome::RestartRequired) => {
+                            send_pkg_update(&ui_handle, idx as i32, "Cần khởi động lại", 1.0);
+                            restart_required = true;
+                        }
+                        Ok(InstallOutcome::RestartInitiated) => {
+                            send_pkg_update(&ui_handle, idx as i32, "Đang khởi động lại", 1.0);
+                            send_global_update(&ui_handle, "Windows đang khởi động lại.");
+                            PROCESS_RUNNING.store(false, Ordering::SeqCst);
+                            return;
                         }
                         Err(e) => {
                             send_pkg_update(&ui_handle, idx as i32, &format!("Lỗi cài: {}", e), 1.0);
+                            last_install_error = Some(format!("{}: {}", pkg.name, e));
                             all_ok = false;
                         }
                     }
@@ -263,13 +289,17 @@ fn start_process(ui_handle: slint::Weak<AppWindow>, run_after_download: bool) {
         }
 
         let final_msg = if CANCEL_INSTALL.load(Ordering::SeqCst) {
-            "Đã huỷ quá trình."
+            "Đã huỷ quá trình.".to_owned()
+        } else if let Some(error) = last_install_error {
+            error
         } else if !all_ok {
-            "Có lỗi xảy ra trong quá trình xử lý."
+            "Có lỗi xảy ra trong quá trình xử lý.".to_owned()
+        } else if restart_required {
+            "Đã cài xong. Hãy khởi động lại Windows.".to_owned()
         } else {
-            "Hoàn tất toàn bộ công việc!"
+            "Hoàn tất toàn bộ công việc!".to_owned()
         };
-        send_global_update(&ui_handle, final_msg);
+        send_global_update(&ui_handle, &final_msg);
         PROCESS_RUNNING.store(false, Ordering::SeqCst);
     });
 }
@@ -313,54 +343,6 @@ fn send_global_update(ui_handle: &slint::Weak<AppWindow>, msg: &str) {
             ui.invoke_update_global_message(msg.into());
         }
     });
-}
-
-fn is_app_installed(pkg: &Package) -> bool {
-    (!pkg.check_cmd.is_empty() && is_cmd_installed(&pkg.check_cmd, &pkg.check_args)) ||
-    installer::is_app_installed_in_registry(&pkg.name)
-}
-
-fn is_cmd_installed(cmd: &str, args: &[String]) -> bool {
-    let mut actual_cmd = cmd.to_string();
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
-    
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
-
-    if cmd == "python" {
-        if let Some(py_path) = installer::find_python_exe() {
-            actual_cmd = py_path.to_string_lossy().to_string();
-        }
-    } else if cmd == "antigravity" {
-        if let Some(ag_path) = installer::find_antigravity_exe() {
-            actual_cmd = ag_path.to_string_lossy().to_string();
-        }
-    }
-
-    let mut child = match Command::new(actual_cmd)
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(_) => return false,
-    };
-
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(30));
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
-            }
-            Err(_) => return false,
-        }
-    }
 }
 
 fn open_folder(path: &str) {

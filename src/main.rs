@@ -2,6 +2,7 @@
 
 mod download;
 mod download_progress;
+mod msi;
 mod ui;
 mod installer;
 
